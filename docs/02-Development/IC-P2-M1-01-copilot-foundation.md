@@ -37,6 +37,20 @@ Core focused command `manage.py test copilot.tests.test_generation copilot.tests
 
 A running local MySQL service was found. No task-scoped authenticated connection or schema ownership was established. No native connection was attempted, no native SQL was generated and no native schema was created or modified. Before the native runner starts, verify the effective host and connection provenance and explicitly set both the database and Django TEST.NAME to `it_copilot_p2_m1_test`. Establish ownership before modifying an existing schema. Never use the persistent development database for this run.
 
+## Native verification recovery — 2026-11-30
+
+The starting worktree was clean at `c223abcadc33b533ef4b575d7a31dc03c92fc8fa`. The registered Windows service `MySQL80` was running as PID 4656. The classic MySQL listener at `127.0.0.1:3306` belonged to a different `mysqld` process, PID 5804. Its unauthenticated protocol greeting reported 8.0.37. The greeting established the listener version only. No authenticated server identity, schema query, or migration command was attempted.
+
+The documented Django mechanism is a workspace-local dotenv file or process-scoped `MYSQL_HOST`, `MYSQL_PORT`, `MYSQL_DATABASE`, `MYSQL_USER` and `MYSQL_PASSWORD`. The feature workspace had only `.env.example`, and no matching connection environment variables or approved task-specific credential profile were found. Schema existence, attribution and privileges therefore remain unknown. Resolution requires confirmation of the intended instance and an approved credential supplied through the task process environment or feature-local configuration. If no suitable account exists, request PO authorization for a local account restricted to `it_copilot_p2_m1_test` with the DDL and DML privileges needed for the disposable lifecycle, including schema create/drop, migrations and index inspection. Grant no protected-schema or global privileges. If the schema exists, establish its task provenance before any writes. Explicitly set both Django database NAME and TEST.NAME to the authorized schema before running tests.
+
+Native migration and FULLTEXT checks, native concurrency, maximum-distinct-source performance and live browser-to-Django acceptance remain MISSING and NOT VERIFIED. Prior SQLite, static and intercepted Chromium results are REUSED for their original scope.
+
+Manifest review confirmed that `generation.py` computes a Django Signer signature using the application's existing signing key and a Copilot-specific salt. Canonical JSON sorts keys and binds the message UUID, answer text, selected citations, mode and full source list. Read-time verification validates the manifest structure and compares signatures in constant time. Source removal, answer or citation mutation, and substitution across message IDs invalidate the signature. Changing the active key suppresses previously signed answers because this comparison uses the active key only. No separate key infrastructure or Vault dependency is introduced. The signature complements the independent F-03 current authorization and integrity check.
+
+The audit migration extends the existing action constraint and depends on the prior audit migration. Its state is independent of Copilot schema reversal. Retained mock audit events would violate the old action constraint, so keep the audit migration applied through a permitted Copilot reversal. Native constraint behavior and any partial-DDL effects remain NOT VERIFIED.
+
+Fresh dependency evidence is CURRENT. `npm audit --json --fetch-retries=0` returned exit 1 with eight moderate findings and zero high or critical findings. The reported dependency chain reaches the transitive `minimatch` advisory through the lint toolchain. No dependency or lockfile changed.
+
 ## Review and repository state
 
 Local feature branch only. Publication requires completed mandatory MVC and resolution of any blocking findings. SOL review pending. Focused independent review pending. PO acceptance and merge authorization pending.
