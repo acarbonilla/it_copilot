@@ -5,7 +5,7 @@ from unittest.mock import patch
 
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.db import transaction
-from django.test import TestCase, override_settings
+from django.test import TransactionTestCase, override_settings
 from rest_framework.test import APIClient
 
 from copilot.conversations import create_conversation
@@ -13,7 +13,7 @@ from documents.services import archive_document, restore_document
 
 from accounts.models import User
 from documents.processor import process_one
-from documents.models import DocumentRetrievalChange
+from documents.models import ArtifactPublicationGuard, DocumentRetrievalChange
 from documents.retrieval import (
     RetrievalBoundaryError, RetrievalCandidate, authorize_retrieval_candidates,
     list_indexable_versions, open_verified_extracted_text,
@@ -30,8 +30,10 @@ from copilot.reconciliation import inventory_index_issues, repair_index_issues
 from copilot.retrieval import retrieve_authorized_evidence
 
 
-class RetrievalIndexTests(TestCase):
+class RetrievalIndexTests(TransactionTestCase):
+    # InnoDB FULLTEXT only sees committed index changes.
     def setUp(self):
+        ArtifactPublicationGuard.objects.get_or_create(pk=1, defaults={"singleton": True})
         temporary = tempfile.TemporaryDirectory(); self.addCleanup(temporary.cleanup)
         self.root = Path(temporary.name) / "private"
         settings_override = override_settings(DOCUMENT_PRIVATE_STORAGE_ROOT=self.root)

@@ -65,6 +65,24 @@ describe("CopilotWorkspace", () => {
     expect(api.createCopilotConversation).toHaveBeenCalled(); expect(screen.getByPlaceholderText(/Ask a question/)).toBeEnabled();
   });
 
+  it("keeps the composer disabled during creation and sends the first turn to the new conversation", async () => {
+    setup();
+    const pending = deferred<api.CopilotConversation>();
+    vi.spyOn(api, "createCopilotConversation").mockReturnValue(pending.promise);
+    const submit = vi.spyOn(api, "submitCopilotQuestion").mockResolvedValue({
+      conversation: secondConversation, user_message: userMessage, assistant_message: referenceMessage,
+    });
+    render(<CopilotWorkspace />);
+    const input = await screen.findByPlaceholderText(/Ask a question/);
+    await userEvent.click(screen.getByRole("button", { name: "New conversation" }));
+    expect(input).toBeDisabled();
+    expect(submit).not.toHaveBeenCalled();
+    pending.resolve(secondConversation);
+    await waitFor(() => expect(input).toBeEnabled());
+    await userEvent.type(input, "Question for the new conversation{Enter}");
+    await waitFor(() => expect(submit).toHaveBeenCalledWith(secondConversation.id, "Question for the new conversation"));
+  });
+
   it("submits with Enter once and shows insufficient evidence without advice", async () => {
     setup(); const insufficient = { ...referenceMessage, id: "a2", grounding_status: "insufficient" as const, citations: [] };
     const submit = vi.spyOn(api, "submitCopilotQuestion").mockResolvedValue({ conversation, user_message: userMessage, assistant_message: insufficient });
