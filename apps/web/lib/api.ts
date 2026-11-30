@@ -187,7 +187,17 @@ export async function restoreVaultCredential(item: DeletedVaultCredential, grant
 }
 
 export type CopilotCitation = { id: string; document_id: string; version_id: string; label: string; version_sequence: number };
-export type CopilotMessage = { id: string; role: "user" | "assistant"; content: string; grounding_status: "not_applicable" | "references" | "insufficient"; provider_status: "not_applicable" | "disabled" | "unavailable"; citations: CopilotCitation[]; created_at: string };
+export type CopilotMessage = {
+  id: string;
+  role: "user" | "assistant";
+  content: string;
+  grounding_status: "not_applicable" | "references" | "insufficient";
+  provider_status: "not_applicable" | "disabled" | "unavailable" | "succeeded" | "failed";
+  generation_mode?: "disabled" | "mock";
+  generation_outcome?: "not_attempted" | "succeeded" | "fallback" | "unavailable";
+  citations: CopilotCitation[];
+  created_at: string;
+};
 export type CopilotConversation = { id: string; title: string; created_at: string; updated_at: string; last_activity_at: string; retention_expires_at: string };
 export type CopilotConversationPage = { conversations: CopilotConversation[]; pagination: { page: number; page_size: number; count: number; total_pages: number } };
 export type CopilotConversationDetail = { conversation: CopilotConversation; messages: CopilotMessage[] };

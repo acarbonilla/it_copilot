@@ -11,6 +11,7 @@ from django.db import connection, connections
 from django.db import transaction
 from django.test import TransactionTestCase, override_settings
 from django.utils import timezone
+from rest_framework.test import APIClient
 from unittest import skipUnless
 
 from accounts.models import User
@@ -26,6 +27,7 @@ from copilot.indexing import (
     heartbeat_index_job, process_one_index_job, publish_index_generation,
 )
 from copilot.chunking import chunk_text
+from copilot.conversations import create_conversation, submit_question
 from copilot.models import RetrievalChunk, RetrievalIndexGeneration, RetrievalIndexJob
 from copilot.retrieval import retrieve_authorized_evidence
 
@@ -58,11 +60,19 @@ class NativeMySQLRetrievalTests(TransactionTestCase):
         self.assertEqual(process_one_index_job(store=self.store), "succeeded")
         return uploaded
 
-    def assert_mutation_serializes_after_evidence_release(self, mutation, *, evidence_after=False):
+    def assert_mutation_serializes_after_evidence_release(self, mutation, *, evidence_after=False, history=False):
         uploaded = self.indexed()
         entered = threading.Event(); release = threading.Event(); mutation_done = threading.Event()
         results = []; errors = []
         from documents.retrieval import release_authorized_evidence as real_release
+
+        if history:
+            conversation = create_conversation(actor=self.owner)
+            turn = submit_question(actor=self.owner, conversation_id=conversation.pk, question="kerberos uniquephrase")
+            self.assertTrue(turn.assistant_message.content)
+            history_url = f"/api/v1/copilot/conversations/{conversation.pk}"
+            client = APIClient()
+            client.force_login(self.owner)
 
         def controlled_release(**kwargs):
             materialize = kwargs["materialize"]
@@ -79,8 +89,12 @@ class NativeMySQLRetrievalTests(TransactionTestCase):
             try:
                 connections.close_all()
                 actor = User.objects.get(pk=self.owner.pk)
-                with patch("copilot.retrieval.release_authorized_evidence", side_effect=controlled_release):
-                    results.append(retrieve_authorized_evidence(actor=actor, question="kerberos uniquephrase"))
+                path = "copilot.views" if history else "copilot.retrieval"
+                with patch(path + ".release_authorized_evidence", side_effect=controlled_release):
+                    if history:
+                        results.append(client.get(history_url))
+                    else:
+                        results.append(retrieve_authorized_evidence(actor=actor, question="kerberos uniquephrase"))
             except Exception as exc:
                 errors.append(exc)
             finally:
@@ -103,6 +117,16 @@ class NativeMySQLRetrievalTests(TransactionTestCase):
         retrieval_thread.join(15); mutation_thread.join(15)
         self.assertFalse(retrieval_thread.is_alive()); self.assertFalse(mutation_thread.is_alive())
         self.assertEqual(errors, [])
+        if history:
+            self.assertEqual(results[0].json()["messages"][-1]["generation_outcome"], "succeeded")
+            response = client.get(history_url)
+            if response.status_code == 200:
+                answer = response.json()["messages"][-1]
+                self.assertEqual((answer["generation_outcome"], answer["content"], answer["citations"]),
+                                 ("unavailable", "", []))
+            else:
+                self.assertEqual(response.status_code, 401)
+            return
         self.assertFalse(results[0].insufficient_evidence)
         after = retrieve_authorized_evidence(actor=User.objects.get(pk=self.owner.pk), question="kerberos uniquephrase")
         self.assertEqual(not after.insufficient_evidence, evidence_after)
@@ -201,6 +225,20 @@ class NativeMySQLRetrievalTests(TransactionTestCase):
         def mutation(uploaded):
             User.objects.filter(pk=self.owner.pk).update(lifecycle_state=User.LifecycleState.DEACTIVATED)
         self.assert_mutation_serializes_after_evidence_release(mutation)
+
+    @override_settings(COPILOT_GENERATION_MODE="mock")
+    def test_history_serializes_with_version_replacement(self):
+        def mutation(uploaded):
+            Document.objects.filter(pk=uploaded.document.pk).update(current_version=None)
+
+        self.assert_mutation_serializes_after_evidence_release(mutation, history=True)
+
+    @override_settings(COPILOT_GENERATION_MODE="mock")
+    def test_history_serializes_with_deactivation(self):
+        def mutation(uploaded):
+            User.objects.filter(pk=self.owner.pk).update(lifecycle_state=User.LifecycleState.DEACTIVATED)
+
+        self.assert_mutation_serializes_after_evidence_release(mutation, history=True)
 
     def test_publication_serializes_after_evidence_release(self):
         def mutation(uploaded):

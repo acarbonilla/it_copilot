@@ -36,6 +36,19 @@ describe("CopilotWorkspace", () => {
     await waitFor(() => expect(replace).toHaveBeenCalledWith("/login"));
   });
 
+  it("renders a simulated answer and keeps unavailable content hidden", async () => {
+    setup([
+      { ...referenceMessage, generation_mode: "mock", generation_outcome: "succeeded", content: "An authorized excerpt." },
+      { ...referenceMessage, id: "unavailable", generation_mode: "mock", generation_outcome: "unavailable", content: "Do not display." },
+    ]);
+    render(<CopilotWorkspace />);
+    expect(await screen.findByRole("article", { name: "Simulated answer" })).toBeInTheDocument();
+    expect(screen.getByText("An authorized excerpt.")).toBeInTheDocument();
+    expect(screen.getByText("Reset guide")).toBeInTheDocument();
+    expect(screen.getByText("This answer is no longer available.")).toBeInTheDocument();
+    expect(screen.queryByText("Do not display.")).not.toBeInTheDocument();
+  });
+
   it("lists, selects, and renders safe reference-only metadata", async () => {
     setup([userMessage, referenceMessage]); render(<CopilotWorkspace />);
     expect(await screen.findByText("How do I reset access?")).toBeVisible();
