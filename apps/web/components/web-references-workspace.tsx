@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { Button } from "@/components/ui/button";
 import { ApiError, deleteWebReference, getWebReference, listWebReferences,
   saveWebReference, type WebReference, type WebReferenceFields } from "@/lib/api";
@@ -32,14 +32,34 @@ export function WebReferencesWorkspace() {
   const [draft, setDraft] = useState<WebReferenceFields>();
   const [confirm, setConfirm] = useState(false);
   const selection = useRef(0);
+  const listing = useRef(0);
   const pending = useRef(false);
   const title = useRef<HTMLInputElement>(null);
   const add = useRef<HTMLButtonElement>(null);
+  const keep = useRef<HTMLButtonElement>(null);
+  const remove = useRef<HTMLButtonElement>(null);
+
+  const clear = useCallback(() => {
+    ++selection.current;
+    setItem(undefined);
+    setDraft(undefined);
+    setConfirm(false);
+  }, []);
+
+  const deny = useCallback(() => {
+    ++listing.current;
+    clear();
+    setRows([]);
+    setPages(0);
+    setReady(false);
+    setLoading(false);
+  }, [clear]);
 
   useEffect(() => {
     let current = true;
+    const generation = ++listing.current;
     listWebReferences(page).then(result => {
-      if (!current) return;
+      if (!current || generation !== listing.current) return;
       if (page > Math.max(1, result.pagination.total_pages)) {
         setPage(Math.max(1, result.pagination.total_pages));
         return;
@@ -49,21 +69,17 @@ export function WebReferencesWorkspace() {
       setReady(true);
       setLoading(false);
     }).catch(reason => {
-      if (!current) return;
-      setRows([]);
-      setReady(false);
-      setLoading(false);
+      if (!current || generation !== listing.current) return;
+      if (reason instanceof ApiError && reason.status === 401) deny();
+      else {
+        setRows([]);
+        setReady(false);
+        setLoading(false);
+      }
       setError(message(reason));
     });
     return () => { current = false; };
-  }, [page, refresh]);
-
-  function clear() {
-    ++selection.current;
-    setItem(undefined);
-    setDraft(undefined);
-    setConfirm(false);
-  }
+  }, [page, refresh, deny]);
 
   function start() {
     clear();
@@ -83,7 +99,9 @@ export function WebReferencesWorkspace() {
       setDraft({ title: selected.title, url: selected.url, notes: selected.notes });
       requestAnimationFrame(() => title.current?.focus());
     } catch (reason) {
-      if (selection.current === generation) setError(message(reason));
+      if (selection.current !== generation) return;
+      if (reason instanceof ApiError && reason.status === 401) deny();
+      setError(message(reason));
     }
   }
 
@@ -109,12 +127,9 @@ export function WebReferencesWorkspace() {
       requestAnimationFrame(() => add.current?.focus());
     } catch (reason) {
       setError(message(reason));
-      if (reason instanceof ApiError && [401, 404, 412].includes(reason.status)) {
-        clear();
-        if (reason.status === 401) {
-          setReady(false);
-          setRows([]);
-        }
+      if (reason instanceof ApiError) {
+        if (reason.status === 401) deny();
+        else if ([404, 412].includes(reason.status)) clear();
       }
     } finally {
       pending.current = false;
@@ -155,10 +170,16 @@ export function WebReferencesWorkspace() {
         {confirm ? <div role="group" aria-label="Confirm deletion" className="space-y-2">
           <p>Permanently delete this reference?</p>
           <Button type="button" variant="outline" disabled={busy} onClick={() => void mutate()}>Confirm deletion</Button>
-          <Button type="button" variant="outline" disabled={busy} onClick={() => setConfirm(false)}>Keep reference</Button>
+          <Button ref={keep} type="button" variant="outline" disabled={busy} onClick={() => {
+            setConfirm(false);
+            requestAnimationFrame(() => remove.current?.focus());
+          }}>Keep reference</Button>
         </div> : <div className="flex flex-wrap gap-2">
           <Button type="submit" disabled={busy}>Save reference</Button>
-          {item && <Button type="button" variant="outline" disabled={busy} onClick={() => setConfirm(true)}>Delete reference</Button>}
+          {item && <Button ref={remove} type="button" variant="outline" disabled={busy} onClick={() => {
+            setConfirm(true);
+            requestAnimationFrame(() => keep.current?.focus());
+          }}>Delete reference</Button>}
           <Button type="button" variant="outline" disabled={busy} onClick={() => { clear(); add.current?.focus(); }}>Cancel</Button>
         </div>}
       </form>}

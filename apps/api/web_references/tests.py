@@ -1,4 +1,6 @@
+import json
 from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
 from threading import Barrier
 from unittest import skipUnless
 from unittest.mock import patch
@@ -126,6 +128,22 @@ class ReferenceTests(TestCase):
                     "https://a.acme.com\\x", "https://a.acme.com/%ZZ", "https://a.acme.com/?x=%"):
             with self.subTest(url=url), self.assertRaises(ValueError):
                 normalize_url(url)
+
+    def test_shared_browser_url_vectors_and_canonical_limit(self):
+        fixtures = Path(__file__).resolve().parents[3] / "tests" / "web-reference-url-vectors.json"
+        for vector in json.loads(fixtures.read_text(encoding="utf-8")):
+            with self.subTest(url=vector["input"]):
+                if vector["stored"] is None:
+                    with self.assertRaises(ValueError):
+                        normalize_url(vector["input"])
+                else:
+                    self.assertEqual(normalize_url(vector["input"]), vector["stored"])
+                    self.assertEqual(normalize_url(vector["stored"]), vector["stored"])
+        base = "https://docs.acme.com/"
+        self.assertEqual(len(normalize_url(base + "x" * (2048 - len(base)))), 2048)
+        with self.assertRaises(ValueError):
+            normalize_url(base + "\u00e9" * 400)
+        self.assertEqual(normalize_url(base + "x" * 2048 + "/../end"), base + "end")
 
     def test_reference_operations_do_not_resolve_remote_urls(self):
         with (

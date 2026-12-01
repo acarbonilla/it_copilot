@@ -1,5 +1,6 @@
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { StrictMode } from "react";
 import { afterEach, expect, it, vi } from "vitest";
 import * as api from "@/lib/api";
 import { WebReferencesWorkspace } from "./web-references-workspace";
@@ -35,10 +36,38 @@ it("ignores stale detail and requires explicit confirmation before deleting", as
   await user.click(screen.getByRole("button", { name: "Second" }));
   await act(async () => { complete(first); await pending; });
   expect(screen.getByLabelText("Title")).toHaveValue("Second");
-  await user.click(screen.getByRole("button", { name: "Delete reference" }));
+  const deleteButton = screen.getByRole("button", { name: "Delete reference" });
+  deleteButton.focus();
+  await user.keyboard("{Enter}");
+  const keep = screen.getByRole("button", { name: "Keep reference" });
+  await waitFor(() => expect(keep).toHaveFocus());
+  await user.keyboard("{Enter}");
+  await waitFor(() => expect(screen.getByRole("button", { name: "Delete reference" })).toHaveFocus());
+  await user.keyboard("{Enter}");
   expect(remove).not.toHaveBeenCalled();
   await user.click(screen.getByRole("button", { name: "Confirm deletion" }));
   expect(remove).toHaveBeenCalledWith(second);
+});
+
+it("clears private state on detail denial and ignores older list and detail results", async () => {
+  let finishList!: (value: Awaited<ReturnType<typeof api.listWebReferences>>) => void;
+  let finishDetail!: (value: api.WebReference) => void;
+  const lateList = new Promise<Awaited<ReturnType<typeof api.listWebReferences>>>(resolve => { finishList = resolve; });
+  const lateDetail = new Promise<api.WebReference>(resolve => { finishDetail = resolve; });
+  const page = { references: [first, second], pagination: { total_pages: 1 } };
+  vi.spyOn(api, "listWebReferences").mockReturnValueOnce(lateList).mockResolvedValueOnce(page);
+  vi.spyOn(api, "getWebReference").mockReturnValueOnce(lateDetail)
+    .mockRejectedValueOnce(new api.ApiError(401, "authentication_required", "Denied"));
+  render(<StrictMode><WebReferencesWorkspace /></StrictMode>);
+  const user = userEvent.setup();
+  await user.click(await screen.findByRole("button", { name: "First" }));
+  await user.click(screen.getByRole("button", { name: "Second" }));
+  expect(await screen.findByRole("alert")).toHaveTextContent("Sign in");
+  await act(async () => { finishList(page); finishDetail(first); });
+  expect(screen.queryByRole("region", { name: "Saved references" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "First" })).not.toBeInTheDocument();
+  expect(screen.queryByLabelText("Title")).not.toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Try again" })).toBeVisible();
 });
 
 it("reports revision conflicts and closes the stale editor", async () => {

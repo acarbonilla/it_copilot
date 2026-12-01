@@ -1,0 +1,20 @@
+[
+  {"input":"HTTPS://Docs.Acme.COM:443/guide/./index#fragment","stored":"https://docs.acme.com/guide/index"},
+  {"input":"https://docs.acme.com/guide/../index?a=2&a=1","stored":"https://docs.acme.com/index?a=2&a=1"},
+  {"input":"https://docs.acme.com/a/%2e/b/.%2E/c/%2E./%2e%2E/end","stored":"https://docs.acme.com/end"},
+  {"input":"https://docs.acme.com/a//b/../%2E?","stored":"https://docs.acme.com/a//?"},
+  {"input":"https://docs.acme.com/../../a%2Fb?q=%2B&q=+","stored":"https://docs.acme.com/a%2Fb?q=%2B&q=+"},
+  {"input":"https://docs.acme.com/a/%2e-file/%252e/%2F","stored":"https://docs.acme.com/a/%2e-file/%252e/%2F"},
+  {"input":"https://docs.acme.com/caf\u00e9?q='\u00e9'","stored":"https://docs.acme.com/caf%C3%A9?q=%27%C3%A9%27"},
+  {"input":"https://docs.acme.com/a^b{c}?q=^","stored":"https://docs.acme.com/a%5Eb%7Bc%7D?q=^"},
+  {"input":"https://0177.0.0.1/","stored":null,"browser":"https://127.0.0.1/"},
+  {"input":"https://docs.acme.com:444/","stored":null,"browser":"https://docs.acme.com:444/"},
+  {"input":"https://user@docs.acme.com/","stored":null,"browser":"https://user@docs.acme.com/"},
+  {"input":"https://dev.home.arpa/","stored":null,"browser":"https://dev.home.arpa/"},
+  {"input":"https://docs.acme.com/%ZZ","stored":null,"browser":"https://docs.acme.com/%ZZ"},
+  {"input":"https://docs%2eacme.com/","stored":null,"browser":"https://docs.acme.com/"},
+  {"input":"https://docs.acme.com\\next","stored":null,"browser":"https://docs.acme.com/next"},
+  {"input":"https://caf\u00e9.com/","stored":null,"browser":"https://xn--caf-dma.com/"},
+  {"input":"https://xn--caf-dma.com/","stored":null,"browser":"https://xn--caf-dma.com/"},
+  {"input":"https://docs.acme.com:443:443/","stored":null,"browser":null}
+]

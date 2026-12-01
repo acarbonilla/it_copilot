@@ -1,11 +1,28 @@
 import re
 import unicodedata
-from urllib.parse import urlsplit
+from urllib.parse import quote, urlsplit
 
 
 HOST_LABEL = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?", re.ASCII)
 BLOCKED = ("local", "localhost", "test", "example", "invalid", "onion", "internal", "home.arpa")
 REVISION = re.compile(r'"rev-[1-9][0-9]*"', re.ASCII)
+PATH_SAFE = "".join(chr(code) for code in range(33, 127) if chr(code) not in '"<>^`{}?#')
+QUERY_SAFE = "".join(chr(code) for code in range(33, 127) if chr(code) not in "\"#<>'")
+
+
+def canonical_path(path):
+    segments = (path or "/")[1:].split("/")
+    normalized = []
+    for index, segment in enumerate(segments):
+        dots = re.sub(r"%2e", ".", segment, flags=re.IGNORECASE)
+        if dots in {".", ".."}:
+            if dots == ".." and normalized:
+                normalized.pop()
+            if index == len(segments) - 1:
+                normalized.append("")
+        else:
+            normalized.append(segment)
+    return quote("/" + "/".join(normalized), safe=PATH_SAFE)
 
 
 def normalize_url(value):
@@ -25,14 +42,10 @@ def normalize_url(value):
             or labels[-1].isdigit() or re.fullmatch(r"0x[0-9a-f]*", labels[-1])
             or any(host == suffix or host.endswith("." + suffix) for suffix in BLOCKED)):
         raise ValueError("Invalid HTTPS URL")
-    # Reject browser dot-segment rewriting instead of silently changing the path.
-    if any(re.sub(r"%2e", ".", segment, flags=re.IGNORECASE) in {".", ".."}
-           for segment in parsed.path.split("/")):
-        raise ValueError("Invalid URL path")
     original = value.split("#", 1)[0]
-    normalized = f"https://{host}{parsed.path or '/'}"
+    normalized = f"https://{host}{canonical_path(parsed.path)}"
     if "?" in original:
-        normalized += "?" + parsed.query
+        normalized += "?" + quote(parsed.query, safe=QUERY_SAFE)
     if len(normalized) > 2048:
         raise ValueError("URL is too long")
     return normalized
