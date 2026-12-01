@@ -38,9 +38,39 @@ test("manages a private reference through the live authenticated API", async ({ 
   await expect(page.getByLabel("Notes")).toHaveValue("<b>Inert note</b>");
   await page.getByLabel("Title").fill(`${title} updated`);
   await page.getByRole("button", { name: "Save reference" }).click();
-  await page.getByRole("button", { name: `${title} updated` }).click();
+  const updated = page.getByRole("button", { name: `${title} updated` });
+  await expect(updated).toBeEnabled();
+  let unexpectedSaves = 0;
+  page.on("request", request => {
+    if (request.method() === "PATCH" && new URL(request.url()).pathname.startsWith("/api/v1/web-references/")) {
+      unexpectedSaves++;
+    }
+  });
+  await page.evaluate(() => {
+    const frames: FrameRequestCallback[] = [];
+    const request = window.requestAnimationFrame;
+    const cancel = window.cancelAnimationFrame;
+    window.requestAnimationFrame = callback => -frames.push(callback);
+    window.cancelAnimationFrame = id => { if (id >= 0) cancel.call(window, id); };
+    Object.assign(window, { flushEditorFocus: () => {
+      window.requestAnimationFrame = request;
+      window.cancelAnimationFrame = cancel;
+      for (const callback of frames) callback(performance.now());
+      return frames.length;
+    } });
+  });
+  await updated.focus();
+  await updated.dispatchEvent("click");
   const remove = page.getByRole("button", { name: "Delete reference", exact: true });
+  await expect(remove).toBeEnabled();
   await remove.focus();
+  const held = await page.evaluate(() => {
+    const scope = window as Window & { flushEditorFocus?: () => number };
+    if (!scope.flushEditorFocus) throw new Error("The editor focus frame hook was not installed");
+    return scope.flushEditorFocus();
+  });
+  expect(held).toBeGreaterThan(0);
+  await expect(remove).toBeFocused();
   await page.keyboard.press("Enter");
   await expect(page.getByRole("button", { name: "Keep reference" })).toBeFocused();
   await page.keyboard.press("Enter");
@@ -49,5 +79,6 @@ test("manages a private reference through the live authenticated API", async ({ 
   await page.getByRole("button", { name: "Confirm deletion" }).click();
   await expect(page.getByRole("button", { name: `${title} updated` })).toHaveCount(0);
   await expect(add).toBeFocused();
+  expect(unexpectedSaves).toBe(0);
   expect(external).toEqual([]);
 });

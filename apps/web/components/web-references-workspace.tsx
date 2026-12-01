@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent } from "react";
 import { Button } from "@/components/ui/button";
 import { ApiError, deleteWebReference, getWebReference, listWebReferences,
   saveWebReference, type WebReference, type WebReferenceFields } from "@/lib/api";
@@ -38,13 +38,58 @@ export function WebReferencesWorkspace() {
   const add = useRef<HTMLButtonElement>(null);
   const keep = useRef<HTMLButtonElement>(null);
   const remove = useRef<HTMLButtonElement>(null);
+  const focusFrame = useRef<number | null>(null);
+  const focusGeneration = useRef(0);
+  const focusMounted = useRef(false);
+  const restoreAdd = useRef<number | null>(null);
+
+  const cancelFocus = useCallback(() => {
+    ++focusGeneration.current;
+    if (focusFrame.current !== null) {
+      cancelAnimationFrame(focusFrame.current);
+      focusFrame.current = null;
+    }
+  }, []);
+
+  useEffect(() => {
+    focusMounted.current = true;
+    function onFocus(event: FocusEvent) {
+      // Removing or disabling a control can return focus to the document.
+      if (event.target !== document.body && event.target !== document.documentElement) cancelFocus();
+    }
+    document.addEventListener("focusin", onFocus, true);
+    return () => {
+      focusMounted.current = false;
+      document.removeEventListener("focusin", onFocus, true);
+      cancelFocus();
+    };
+  }, [cancelFocus]);
+
+  useLayoutEffect(() => {
+    if (busy || restoreAdd.current === null) return;
+    const generation = restoreAdd.current;
+    restoreAdd.current = null;
+    if (generation === focusGeneration.current) add.current?.focus();
+  }, [busy]);
+
+  function requestFocus(target: { readonly current: HTMLElement | null }) {
+    if (!focusMounted.current) return;
+    cancelFocus();
+    const generation = focusGeneration.current;
+    focusFrame.current = requestAnimationFrame(() => {
+      if (generation !== focusGeneration.current) return;
+      focusFrame.current = null;
+      target.current?.focus();
+    });
+  }
 
   const clear = useCallback(() => {
+    cancelFocus();
     ++selection.current;
     setItem(undefined);
     setDraft(undefined);
     setConfirm(false);
-  }, []);
+  }, [cancelFocus]);
 
   const deny = useCallback(() => {
     ++listing.current;
@@ -85,21 +130,22 @@ export function WebReferencesWorkspace() {
     clear();
     setError("");
     setDraft(blank);
-    requestAnimationFrame(() => title.current?.focus());
+    requestFocus(title);
   }
 
   async function open(id: string) {
     clear();
     setError("");
     const generation = selection.current;
+    const initialFocus = focusGeneration.current;
     try {
       const selected = await getWebReference(id);
-      if (selection.current !== generation) return;
+      if (!focusMounted.current || selection.current !== generation) return;
       setItem(selected);
       setDraft({ title: selected.title, url: selected.url, notes: selected.notes });
-      requestAnimationFrame(() => title.current?.focus());
+      if (focusGeneration.current === initialFocus) requestFocus(title);
     } catch (reason) {
-      if (selection.current !== generation) return;
+      if (!focusMounted.current || selection.current !== generation) return;
       if (reason instanceof ApiError && reason.status === 401) deny();
       setError(message(reason));
     }
@@ -116,15 +162,17 @@ export function WebReferencesWorkspace() {
     event?.preventDefault();
     if (pending.current || !draft || !ready) return;
     pending.current = true;
+    const initialFocus = focusGeneration.current;
     setBusy(true);
     setError("");
     try {
       if (confirm && item) await deleteWebReference(item);
       else await saveWebReference(draft, item);
+      const restoreFocus = focusGeneration.current === initialFocus;
       clear();
       setLoading(true);
       setRefresh(value => value + 1);
-      requestAnimationFrame(() => add.current?.focus());
+      if (restoreFocus) restoreAdd.current = focusGeneration.current;
     } catch (reason) {
       setError(message(reason));
       if (reason instanceof ApiError) {
@@ -172,13 +220,13 @@ export function WebReferencesWorkspace() {
           <Button type="button" variant="outline" disabled={busy} onClick={() => void mutate()}>Confirm deletion</Button>
           <Button ref={keep} type="button" variant="outline" disabled={busy} onClick={() => {
             setConfirm(false);
-            requestAnimationFrame(() => remove.current?.focus());
+            requestFocus(remove);
           }}>Keep reference</Button>
         </div> : <div className="flex flex-wrap gap-2">
           <Button type="submit" disabled={busy}>Save reference</Button>
           {item && <Button ref={remove} type="button" variant="outline" disabled={busy} onClick={() => {
             setConfirm(true);
-            requestAnimationFrame(() => keep.current?.focus());
+            requestFocus(keep);
           }}>Delete reference</Button>}
           <Button type="button" variant="outline" disabled={busy} onClick={() => { clear(); add.current?.focus(); }}>Cancel</Button>
         </div>}

@@ -16,6 +16,19 @@ function list(references: api.WebReference[]) {
   return userEvent.setup();
 }
 
+function holdFocusFrames() {
+  const frames: FrameRequestCallback[] = [];
+  let nextId = 0;
+  vi.spyOn(window, "requestAnimationFrame").mockImplementation(callback => {
+    frames.push(callback);
+    return ++nextId;
+  });
+  const cancel = vi.spyOn(window, "cancelAnimationFrame").mockImplementation(() => {});
+  // Deliver even a canceled callback to verify it cannot act on a newer editor.
+  const flush = () => act(() => { for (const callback of frames.splice(0)) callback(0); });
+  return { frames, cancel, flush };
+}
+
 it("creates a reference using the private API", async () => {
   const save = vi.spyOn(api, "saveWebReference").mockResolvedValue(first);
   const user = list([]);
@@ -27,26 +40,84 @@ it("creates a reference using the private API", async () => {
 });
 
 it("ignores stale detail and requires explicit confirmation before deleting", async () => {
+  const { frames, flush } = holdFocusFrames();
   let complete!: (item: api.WebReference) => void;
   const pending = new Promise<api.WebReference>(resolve => { complete = resolve; });
   vi.spyOn(api, "getWebReference").mockReturnValueOnce(pending).mockResolvedValueOnce(second);
   const remove = vi.spyOn(api, "deleteWebReference").mockResolvedValue(undefined);
+  const save = vi.spyOn(api, "saveWebReference").mockResolvedValue(second);
   const user = list([first, second]);
   await user.click(await screen.findByRole("button", { name: "First" }));
   await user.click(screen.getByRole("button", { name: "Second" }));
   await act(async () => { complete(first); await pending; });
   expect(screen.getByLabelText("Title")).toHaveValue("Second");
+  expect(frames).toHaveLength(1);
   const deleteButton = screen.getByRole("button", { name: "Delete reference" });
   deleteButton.focus();
+  flush();
+  expect(deleteButton).toHaveFocus();
   await user.keyboard("{Enter}");
   const keep = screen.getByRole("button", { name: "Keep reference" });
-  await waitFor(() => expect(keep).toHaveFocus());
+  flush();
+  expect(keep).toHaveFocus();
   await user.keyboard("{Enter}");
-  await waitFor(() => expect(screen.getByRole("button", { name: "Delete reference" })).toHaveFocus());
+  flush();
+  expect(screen.getByRole("button", { name: "Delete reference" })).toHaveFocus();
   await user.keyboard("{Enter}");
   expect(remove).not.toHaveBeenCalled();
+  expect(save).not.toHaveBeenCalled();
   await user.click(screen.getByRole("button", { name: "Confirm deletion" }));
+  flush();
   expect(remove).toHaveBeenCalledWith(second);
+  expect(save).not.toHaveBeenCalled();
+  expect(screen.getByRole("button", { name: "Add reference" })).toHaveFocus();
+});
+
+it("discards focus requests from a replaced or closed editor", async () => {
+  const { frames, cancel, flush } = holdFocusFrames();
+  vi.spyOn(api, "getWebReference").mockResolvedValueOnce(first).mockResolvedValueOnce(second);
+  const user = list([first, second]);
+  await user.click(await screen.findByRole("button", { name: "First" }));
+  await user.click(screen.getByRole("button", { name: "Second" }));
+  expect(screen.getByLabelText("Title")).toHaveValue("Second");
+  expect(frames).toHaveLength(2);
+  expect(cancel).toHaveBeenCalledWith(1);
+  const stale = frames.shift()!;
+  act(() => stale(0));
+  expect(screen.getByRole("button", { name: "Second" })).toHaveFocus();
+  await user.click(screen.getByRole("button", { name: "Cancel" }));
+  expect(cancel).toHaveBeenCalledWith(2);
+  expect(screen.queryByLabelText("Title")).not.toBeInTheDocument();
+  flush();
+  expect(screen.getByRole("button", { name: "Add reference" })).toHaveFocus();
+});
+
+it("does not request title focus when focus moved during the detail load", async () => {
+  const { frames } = holdFocusFrames();
+  let finish!: (item: api.WebReference) => void;
+  vi.spyOn(api, "getWebReference").mockReturnValue(new Promise(resolve => { finish = resolve; }));
+  const user = list([first]);
+  await user.click(await screen.findByRole("button", { name: "First" }));
+  const dashboard = screen.getByRole("link", { name: "Back to dashboard" });
+  dashboard.focus();
+  await act(async () => { finish(first); });
+  expect(screen.getByLabelText("Title")).toHaveValue("First");
+  expect(frames).toHaveLength(0);
+  expect(dashboard).toHaveFocus();
+});
+
+it("cancels pending editor focus on unmount", async () => {
+  const { frames, cancel, flush } = holdFocusFrames();
+  vi.spyOn(api, "listWebReferences").mockResolvedValue({ references: [], pagination: { total_pages: 0 } });
+  const { unmount } = render(<WebReferencesWorkspace />);
+  fireEvent.click(await screen.findByRole("button", { name: "Add reference" }));
+  expect(frames).toHaveLength(1);
+  const editorTitle = screen.getByLabelText("Title");
+  const focus = vi.spyOn(editorTitle, "focus");
+  unmount();
+  expect(cancel).toHaveBeenCalledWith(1);
+  flush();
+  expect(focus).not.toHaveBeenCalled();
 });
 
 it("clears private state on detail denial and ignores older list and detail results", async () => {
