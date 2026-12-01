@@ -1,4 +1,5 @@
 from django.urls import path
+from web_references.views import ReferenceDetailView, ReferencesView
 
 from accounts.invitation_views import ActivationView, InvitationCreateView
 from accounts.lifecycle_views import DeactivateUserView, DeletionReviewView, ReactivateUserView, UserDetailView, UserListView
@@ -12,6 +13,8 @@ from vault.views import (VaultCredentialCollectionView, VaultCredentialDetailVie
                          VaultReauthenticationView)
 
 urlpatterns = [
+    path("api/v1/web-references", ReferencesView.as_view(), name="web-reference-list"),
+    path("api/v1/web-references/<uuid:reference_id>", ReferenceDetailView.as_view(), name="web-reference-detail"),
     path("api/v1/health", HealthView.as_view(), name="health"),
     path("api/v1/auth/csrf", CsrfView.as_view(), name="auth-csrf"),
     path("api/v1/auth/login", LoginView.as_view(), name="auth-login"),

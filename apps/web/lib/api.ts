@@ -32,10 +32,10 @@ export async function bootstrapCsrf(): Promise<string> {
   return csrfToken;
 }
 
-async function unsafeRequest<T>(path: string, body?: object, method = "POST"): Promise<T> {
+async function unsafeRequest<T>(path: string, body?: object, method = "POST", headers?: Record<string, string>): Promise<T> {
   const send = (token: string) => request<T>(path, {
     method,
-    headers: { "Content-Type": "application/json", "X-CSRFToken": token },
+    headers: { "Content-Type": "application/json", "X-CSRFToken": token, ...headers },
     body: body ? JSON.stringify(body) : undefined,
   });
 
@@ -209,3 +209,23 @@ export async function deleteCopilotConversation(id: string): Promise<void> { awa
 export async function submitCopilotQuestion(id: string, question: string): Promise<{ conversation: CopilotConversation; user_message: CopilotMessage; assistant_message: CopilotMessage }> { return unsafeRequest(`/api/v1/copilot/conversations/${encodeURIComponent(id)}/messages`, { question }); }
 
 export function resetApiStateForTests() { csrfToken = null; }
+
+export type WebReferenceFields = { title: string; url: string; notes: string };
+export type WebReference = WebReferenceFields & { id: string; revision: number };
+const webReferences = "/api/v1/web-references";
+const referencePath = (id: string) => `${webReferences}/${encodeURIComponent(id)}`;
+
+export function listWebReferences(page: number) {
+  return request<{ references: WebReference[]; pagination: { total_pages: number } }>(`${webReferences}?page=${page}`);
+}
+export function getWebReference(id: string) {
+  return request<WebReference>(referencePath(id));
+}
+export function saveWebReference(fields: WebReferenceFields, item?: WebReference) {
+  return item
+    ? unsafeRequest<WebReference>(referencePath(item.id), fields, "PATCH", { "If-Match": `"rev-${item.revision}"` })
+    : unsafeRequest<WebReference>(webReferences, fields);
+}
+export function deleteWebReference(item: WebReference) {
+  return unsafeRequest<void>(referencePath(item.id), undefined, "DELETE", { "If-Match": `"rev-${item.revision}"` });
+}

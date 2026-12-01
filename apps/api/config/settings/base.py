@@ -24,6 +24,7 @@ INSTALLED_APPS = [
     "security_audit",
     "documents",
     "copilot",
+    "web_references",
     "vault",
     "health",
     "session_auth",
@@ -114,7 +115,8 @@ CSRF_COOKIE_SECURE = COOKIE_SECURE
 FRONTEND_ORIGIN = os.environ.get("FRONTEND_ORIGIN", "http://localhost:3000")
 CORS_ALLOWED_ORIGINS = [FRONTEND_ORIGIN]
 CORS_ALLOW_CREDENTIALS = True
-CORS_ALLOW_HEADERS = (*default_headers, "x-vault-grant")
+CORS_ALLOW_HEADERS = (*default_headers, "x-vault-grant", "if-match")
+CORS_EXPOSE_HEADERS = ("ETag",)
 CORS_URLS_REGEX = r"^/api/.*$"
 CSRF_TRUSTED_ORIGINS = [FRONTEND_ORIGIN, "http://localhost:8000", "http://localhost:8100"]
 CSRF_FAILURE_VIEW = "config.errors.csrf_failure"

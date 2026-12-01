@@ -3,6 +3,9 @@ from django.db import models
 
 
 ACTION_VALUES = (
+    "web_reference.created",
+    "web_reference.updated",
+    "web_reference.deleted",
     "copilot.mock_answer_generated",
     "auth.login_success",
     "auth.login_denied",
@@ -55,6 +58,9 @@ OUTCOME_VALUES = ("success", "denied", "failure")
 class SecurityAuditEvent(models.Model):
     class Action(models.TextChoices):
         COPILOT_MOCK_ANSWER_GENERATED = "copilot.mock_answer_generated", "Copilot mock answer generated"
+        WEB_REFERENCE_CREATED = "web_reference.created", "Web reference created"
+        WEB_REFERENCE_UPDATED = "web_reference.updated", "Web reference updated"
+        WEB_REFERENCE_DELETED = "web_reference.deleted", "Web reference deleted"
         AUTH_LOGIN_SUCCESS = "auth.login_success", "Authentication login succeeded"
         AUTH_LOGIN_DENIED = "auth.login_denied", "Authentication login denied"
         ACCOUNT_INVITE_CREATED = "account.invite_created", "Account invitation created"
