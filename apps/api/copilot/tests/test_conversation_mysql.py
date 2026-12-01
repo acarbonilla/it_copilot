@@ -11,10 +11,14 @@ from accounts.models import User
 from copilot.conversations import _delete_expired_ids, create_conversation, submit_question
 from copilot.models import CopilotConversation, CopilotMessage
 from copilot.retrieval import RetrievalResult
+from documents.models import ArtifactPublicationGuard
 
 
 @skipUnless(connection.vendor == "mysql", "Native MySQL contract")
 class NativeMySQLConversationTests(TransactionTestCase):
+    def setUp(self):
+        ArtifactPublicationGuard.objects.get_or_create(pk=1, defaults={"singleton": True})
+
     def test_concurrent_turns_serialize_without_partial_pairs(self):
         owner = User.objects.create_user("native-turns@example.test", None, it_role=User.ITRole.IT_MEMBER)
         conversation = create_conversation(actor=owner)

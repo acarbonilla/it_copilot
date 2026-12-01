@@ -27,7 +27,7 @@ from copilot.indexing import (
 )
 from copilot.models import RetrievalChunk, RetrievalIndexGeneration, RetrievalIndexJob
 from copilot.reconciliation import inventory_index_issues, repair_index_issues
-from copilot.retrieval import retrieve_authorized_evidence
+from copilot.retrieval import EvidenceChunk, RetrievalResult, retrieve_authorized_evidence
 
 
 class RetrievalIndexTests(TransactionTestCase):
@@ -67,7 +67,16 @@ class RetrievalIndexTests(TransactionTestCase):
         client = APIClient()
         client.force_login(self.owner)
         path = f"/api/v1/copilot/conversations/{conversation.pk}"
-        response = client.post(path + "/messages", {"question": "reset password"}, format="json")
+        fixture_evidence = RetrievalResult("reset password", tuple(
+            EvidenceChunk(
+                uuid.uuid4(), item.document.pk, item.version.pk, item.document.title,
+                item.version.sequence, 0, "reset password support portal", 4, 1.0,
+                item.version.extracted_text_artifact.sha256_digest,
+            )
+            for item in (first, second)
+        ), False)
+        with patch("copilot.conversations.retrieve_authorized_evidence", return_value=fixture_evidence):
+            response = client.post(path + "/messages", {"question": "reset password"}, format="json")
         self.assertEqual(response.status_code, 201, response.content)
         answer = response.json()["assistant_message"]
         self.assertEqual(answer["generation_outcome"], "succeeded")

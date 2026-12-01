@@ -11,6 +11,7 @@ from copilot.conversations import create_conversation, submit_question
 from copilot.generation import generate_mock, seal_manifest
 from copilot.models import CopilotMessage
 from copilot.provider import LocalMockAdapter, ProviderAnswer, ProviderUnavailable
+from documents.models import ArtifactPublicationGuard
 from documents.retrieval import AuthorizedRetrievalCandidate
 
 from .test_conversations import evidence_result
@@ -57,6 +58,10 @@ class GenerationProtocolTests(SimpleTestCase):
 
 @override_settings(COPILOT_GENERATION_MODE="mock")
 class GenerationPersistenceTests(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        ArtifactPublicationGuard.objects.get_or_create(pk=1, defaults={"singleton": True})
+
     def test_controlled_failure_and_unsupported_mode(self):
         owner = User.objects.create_user("fallback@example.test", None, it_role=User.ITRole.IT_MEMBER)
         conversation = create_conversation(actor=owner)

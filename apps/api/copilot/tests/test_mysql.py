@@ -29,7 +29,7 @@ from copilot.indexing import (
 from copilot.chunking import chunk_text
 from copilot.conversations import create_conversation, submit_question
 from copilot.models import RetrievalChunk, RetrievalIndexGeneration, RetrievalIndexJob
-from copilot.retrieval import retrieve_authorized_evidence
+from copilot.retrieval import EvidenceChunk, RetrievalResult, retrieve_authorized_evidence
 
 
 @skipUnless(connection.vendor == "mysql", "Native MySQL contract")
@@ -68,7 +68,14 @@ class NativeMySQLRetrievalTests(TransactionTestCase):
 
         if history:
             conversation = create_conversation(actor=self.owner)
-            turn = submit_question(actor=self.owner, conversation_id=conversation.pk, question="kerberos uniquephrase")
+            digest = uploaded.version.extracted_text_artifact.sha256_digest
+            fixture_evidence = RetrievalResult("kerberos uniquephrase", (EvidenceChunk(
+                uuid.uuid4(), uploaded.document.pk, uploaded.version.pk, uploaded.document.title,
+                uploaded.version.sequence, 0, "kerberos authentication troubleshooting uniquephrase",
+                4, 1.0, digest,
+            ),), False)
+            with patch("copilot.conversations.retrieve_authorized_evidence", return_value=fixture_evidence):
+                turn = submit_question(actor=self.owner, conversation_id=conversation.pk, question="kerberos uniquephrase")
             self.assertTrue(turn.assistant_message.content)
             history_url = f"/api/v1/copilot/conversations/{conversation.pk}"
             client = APIClient()

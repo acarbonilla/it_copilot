@@ -67,4 +67,24 @@ The corrected production build passed the live disabled-mode Chromium rerun. Bac
 
 ## Review and repository state
 
+## T02 native regression correction and history authorization performance — 2026-12-01
+
+The three exact failures were:
+
+- `copilot.tests.test_retrieval_index.RetrievalIndexTests.test_post_and_history_enforce_current_f03_evidence`;
+- `copilot.tests.test_mysql.NativeMySQLRetrievalTests.test_history_serializes_with_version_replacement`;
+- `copilot.tests.test_mysql.NativeMySQLRetrievalTests.test_history_serializes_with_deactivation`.
+
+Each passed alone and failed after the native conversation concurrency class. The predecessor's `TransactionTestCase` flush/reuse cycle leaves the InnoDB FULLTEXT fixture unable to select the newly inserted row in the next test, so all three failed before their intended POST/history authorization assertion. This was a test-order/setup defect, not a production authorization defect. The history race fixtures now inject deterministic, real document/version/digest candidates only for generation setup; the integrated fixture similarly controls candidate selection while retaining real F-03 release, withdrawal, restoration, original/extracted integrity verification, signed complete manifests and whole-answer suppression. Independent native FULLTEXT tests remain unchanged. Test fixtures that use publication locking also recreate the migration-seeded singleton after `flush`, which `--keepdb` does not replay.
+
+The bounded production optimization batch-locks versions and related artifact metadata and performs one quarantine lookup per at-most-40-source F-03 batch. It preserves a fresh actor lock, document and version locks, current-version and permission checks, fail-closed quarantine handling, two integrity reads per source, complete signed manifests, whole-answer suppression, guard-first lock ordering and materialization inside the guarded transaction. It adds no authorization cache and moves no integrity work outside the security boundary.
+
+The corrected order reproduction passed 5/5. The complete native `copilot` suite passed 52/52 in 78.392 seconds against the explicitly asserted `it_copilot_p2_m1_test` schema. No deadlock or test timeout occurred. Previously accepted schema/FULLTEXT, frontend 71/71, live Chromium, signed-manifest and critical-audit evidence was reused because these changes do not invalidate it.
+
+The repeated maximum-history probe retained 100 messages, 50 successful signed answers, 400 distinct source tuples, 10 fresh F-03 batches and 800 original/extracted integrity checks. SQL fell from 1,258 to 78 queries. The measured request took 13.600 seconds and 1.563 process CPU seconds; a concurrent measurement took 10.958 seconds, returned HTTP 200, and made a guard-taking document writer wait 10.180 seconds. No deadlock occurred. The duration did not improve over the earlier 10.328-second observation despite eliminating redundant SQL, demonstrating that guarded artifact/ACL I/O, rather than query count, now dominates. The shared publication guard is intentionally retained across all batches so mutation cannot invalidate an earlier batch before final whole-answer materialization. Reducing the remaining writer delay requires SOL-reviewed architectural work such as an equivalent snapshot/version-fence protocol; moving integrity reads outside the guard or caching authorization across requests is not acceptable within this correction.
+
+SI-01–SI-11 remain preserved: generation stays local and deterministic; no external provider, Vault, or direct artifact path is introduced; identity, ownership, current-version, quarantine and both artifact digests are freshly checked; manifests remain complete and signed; failures suppress the whole answer; critical audit rollback and authorization-sensitive transaction boundaries remain intact; and the native withdrawal, replacement, deactivation, concurrent submission and history race coverage passes. The remaining risk is availability under maximum-history authorization: a competing guard-taking writer can be delayed by about ten seconds and may exceed the default five-second database read timeout outside the extended measurement environment.
+
+Corrective execution is ready for SOL review. Publication remains blocked by the active Technical HOLD and the measured writer-contention risk; no push, PR, merge, reset, rebase, permanent runtime, protected database, private artifact, Vault configuration or secret change occurred.
+
 Local feature branch only. Publication requires completed mandatory MVC and resolution of any blocking findings. SOL review pending. Focused independent review pending. PO acceptance and merge authorization pending.
