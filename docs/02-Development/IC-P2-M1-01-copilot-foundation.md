@@ -119,6 +119,14 @@ Expected implementation touchpoints after authorization are `copilot/views.py` f
 
 T03 changed documentation only. No new architecture or measurement was executed. The original checkout, permanent runtime, development database, artifacts, Vault configuration and MySQL accounts/grants were outside the execution scope. The local documentation checkpoint is subject to the active publication and acceptance HOLD. Implementation requires SOL review and explicit PO authorization.
 
+### Publication and independent review handoff
+
+The PO approved deferring the T03 optimization and retaining the fully guarded history GET for M1. The prior maximum-history request took 13.600 seconds, and the concurrent writer operation took 10.180 seconds including lock acquisition and its update. These are observed limitations, with a default-timeout failure observed in the initial contention probe. The off-guard path and its proposed race and performance checks are deferred.
+
+Current evidence supersedes the earlier provisional gaps where later checks are recorded. Native MySQL Copilot passed 52/52, including genuine FULLTEXT retrieval and guarded mutation races. The record also retains native migration and FULLTEXT preservation, live Chromium, frontend 71/71, signed-manifest and critical audit rollback evidence. History continues to enforce fresh F-03 authorization, both artifact integrity checks, complete signed manifests and whole-answer suppression inside the guarded transaction. The independent review should examine those guarantees, shared F-03 batching and lock ordering, migration and FULLTEXT behavior, writer contention, and AGENTS.md consistency with TTDM V1.1.
+
+The PO performance-risk disposition is recorded here. Confirmation of the previously documented Technical HOLD release remains a separate publication prerequisite.
+
 ### T03 implementation checkpoint
 
 The PO authorized implementation on the documented feature worktree. Code inspection identified an unresolved C1 dependency. The Windows directory handle protects the storage root against replacement and shares write access. It provides no continuity guarantee for the two artifact files at each source. The current integrity function resolves the path, hashes the file, and closes the handle. A final comparison of locked SQL rows cannot establish that the currently named artifacts still contain the verified bytes. The same limitation applies if a file identifier is checked without preventing writes to that file.
