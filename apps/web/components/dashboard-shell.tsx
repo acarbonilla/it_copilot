@@ -9,7 +9,8 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 
 const modules = [
   { name: "Documents", description: "Authorized IT documentation and processing", icon: BookOpen, href: "/documents" },
-  { name: "Private Web Documentation", description: "Your private web references", icon: LockKeyhole, href: null },
+  { name: "Private Web Documentation", description: "Your private web references", icon: LockKeyhole,
+    href: process.env.NEXT_PUBLIC_WEB_REFERENCES_ENABLED === "true" ? "/web-references" : null },
   { name: "My Credentials", description: "Your protected credential vault", icon: KeyRound, href: "/vault" },
   { name: "Copilot", description: "Authorized document-grounded conversations", icon: Bot, href: "/copilot" },
 ];
