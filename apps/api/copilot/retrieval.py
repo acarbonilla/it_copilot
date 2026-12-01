@@ -32,6 +32,7 @@ class EvidenceChunk:
     text: str
     token_count: int
     score: float
+    source_digest: str = ""
 
 
 @dataclass(frozen=True)
@@ -130,6 +131,7 @@ def retrieve_authorized_evidence(*, actor, question, store=None):
             evidence.append(EvidenceChunk(
                 row.pk, row.document_id, row.document_version_id, allowed.title,
                 allowed.version_sequence, row.ordinal, row.searchable_text, row.token_count, score,
+                allowed.digest,
             ))
             per_document[row.document_id] = used + 1
             total_tokens += row.token_count

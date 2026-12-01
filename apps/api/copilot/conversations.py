@@ -7,9 +7,13 @@ from django.db import connection, transaction
 from django.utils import timezone
 
 from accounts.models import User
+from documents.artifact_coordination import lock_artifact_publication
 from documents.policies import is_active_identity
+from security_audit.models import SecurityAuditEvent
+from security_audit.services import record_critical_event
 
 from .citations import released_citations
+from .generation import generate_mock, seal_manifest
 from .models import CopilotConversation, CopilotMessage
 from .provider import DisabledByDefaultProviderAdapter, ProviderUnavailable
 from .retrieval import InvalidQuestion, retrieve_authorized_evidence
@@ -83,14 +87,17 @@ def delete_conversation(*, actor, conversation_id, now=None):
 
 
 def submit_question(*, actor, conversation_id, question, provider=None, store=None, now=None):
-    now = now or timezone.now()
-    provider = provider or DisabledByDefaultProviderAdapter()
+    mock_enabled = settings.COPILOT_GENERATION_MODE == "mock"
     with transaction.atomic():
+        lock_artifact_publication()
         fresh = _eligible_actor(actor, lock=True)
         conversation = CopilotConversation.objects.select_for_update().filter(
-            pk=conversation_id, owner=fresh, retention_expires_at__gt=now,
+            pk=conversation_id, owner=fresh,
         ).first()
         if conversation is None:
+            raise ConversationUnavailable
+        now = timezone.now() if now is None else now
+        if conversation.retention_expires_at <= now:
             raise ConversationUnavailable
         if conversation.messages.count() + 2 > settings.COPILOT_CONVERSATION_MAX_MESSAGES:
             raise ConversationLimitReached
@@ -100,27 +107,50 @@ def submit_question(*, actor, conversation_id, question, provider=None, store=No
         provider_status = CopilotMessage.ProviderStatus.DISABLED
         content = ""
         selected_citations = ()
+        assistant = CopilotMessage(conversation=conversation, role=CopilotMessage.Role.ASSISTANT)
+        sources = None
         if not retrieval.insufficient_evidence:
             grounding = CopilotMessage.GroundingStatus.REFERENCES
             selected_citations = citations
-            try:
-                provider.generate(question=retrieval.question, evidence=retrieval.evidence)
-            except ProviderUnavailable:
-                pass
+            if mock_enabled:
+                assistant.generation_mode = CopilotMessage.GenerationMode.MOCK
+                content, selected_citations, sources = generate_mock(
+                    message_id=assistant.pk, retrieval=retrieval, adapter=provider,
+                )
+            else:
+                try:
+                    (provider or DisabledByDefaultProviderAdapter()).generate(
+                        question=retrieval.question, evidence=retrieval.evidence,
+                    )
+                except ProviderUnavailable:
+                    pass
         user_message = CopilotMessage.objects.create(
             conversation=conversation, role=CopilotMessage.Role.USER, content=retrieval.question,
         )
-        assistant_message = CopilotMessage.objects.create(
-            conversation=conversation, role=CopilotMessage.Role.ASSISTANT, content=content,
-            grounding_status=grounding, provider_status=provider_status,
-            citations=list(selected_citations),
+        assistant.content = content
+        assistant.grounding_status = grounding
+        assistant.provider_status = provider_status
+        assistant.citations = list(selected_citations)
+        if sources is not None:
+            assistant.generation_evidence = seal_manifest(assistant, sources)
+        assistant = CopilotMessage.objects.create(
+            id=assistant.pk, conversation=conversation, role=assistant.role, content=assistant.content,
+            grounding_status=assistant.grounding_status, provider_status=assistant.provider_status,
+            generation_mode=assistant.generation_mode, generation_evidence=assistant.generation_evidence,
+            citations=assistant.citations,
         )
+        if sources is not None:
+            record_critical_event(
+                action=SecurityAuditEvent.Action.COPILOT_MOCK_ANSWER_GENERATED,
+                actor_user_id=fresh.pk, target_type=SecurityAuditEvent.TargetType.PRIVATE_RESOURCE,
+                target_id=str(assistant.pk), outcome=SecurityAuditEvent.Outcome.SUCCESS,
+            )
         conversation.last_activity_at = now
         conversation.retention_expires_at = _expiry(now)
         if conversation.title == "New conversation":
             conversation.title = retrieval.question[:200]
         conversation.save(update_fields=("title", "last_activity_at", "retention_expires_at", "updated_at"))
-        return CompletedTurn(conversation, user_message, assistant_message)
+        return CompletedTurn(conversation, user_message, assistant)
 
 
 def purge_expired_conversations(*, limit=100, execute=False, now=None):

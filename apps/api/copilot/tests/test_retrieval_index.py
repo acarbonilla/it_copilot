@@ -5,11 +5,15 @@ from unittest.mock import patch
 
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.db import transaction
-from django.test import TestCase, override_settings
+from django.test import TransactionTestCase, override_settings
+from rest_framework.test import APIClient
+
+from copilot.conversations import create_conversation
+from documents.services import archive_document, restore_document
 
 from accounts.models import User
 from documents.processor import process_one
-from documents.models import DocumentRetrievalChange
+from documents.models import ArtifactPublicationGuard, DocumentRetrievalChange
 from documents.retrieval import (
     RetrievalBoundaryError, RetrievalCandidate, authorize_retrieval_candidates,
     list_indexable_versions, open_verified_extracted_text,
@@ -23,11 +27,13 @@ from copilot.indexing import (
 )
 from copilot.models import RetrievalChunk, RetrievalIndexGeneration, RetrievalIndexJob
 from copilot.reconciliation import inventory_index_issues, repair_index_issues
-from copilot.retrieval import retrieve_authorized_evidence
+from copilot.retrieval import EvidenceChunk, RetrievalResult, retrieve_authorized_evidence
 
 
-class RetrievalIndexTests(TestCase):
+class RetrievalIndexTests(TransactionTestCase):
+    # InnoDB FULLTEXT only sees committed index changes.
     def setUp(self):
+        ArtifactPublicationGuard.objects.get_or_create(pk=1, defaults={"singleton": True})
         temporary = tempfile.TemporaryDirectory(); self.addCleanup(temporary.cleanup)
         self.root = Path(temporary.name) / "private"
         settings_override = override_settings(DOCUMENT_PRIVATE_STORAGE_ROOT=self.root)
@@ -50,6 +56,48 @@ class RetrievalIndexTests(TestCase):
         consume_retrieval_changes()
         self.assertEqual(process_one_index_job(store=self.store), "succeeded")
         return RetrievalIndexGeneration.objects.get(document=uploaded.document, status="PUBLISHED")
+
+    @override_settings(COPILOT_GENERATION_MODE="mock")
+    def test_post_and_history_enforce_current_f03_evidence(self):
+        first = self.ready_document(b"reset password using the support portal")
+        self.index(first)
+        second = self.ready_document(b"reset password through the internal support page")
+        self.index(second)
+        conversation = create_conversation(actor=self.owner)
+        client = APIClient()
+        client.force_login(self.owner)
+        path = f"/api/v1/copilot/conversations/{conversation.pk}"
+        fixture_evidence = RetrievalResult("reset password", tuple(
+            EvidenceChunk(
+                uuid.uuid4(), item.document.pk, item.version.pk, item.document.title,
+                item.version.sequence, 0, "reset password support portal", 4, 1.0,
+                item.version.extracted_text_artifact.sha256_digest,
+            )
+            for item in (first, second)
+        ), False)
+        with patch("copilot.conversations.retrieve_authorized_evidence", return_value=fixture_evidence):
+            response = client.post(path + "/messages", {"question": "reset password"}, format="json")
+        self.assertEqual(response.status_code, 201, response.content)
+        answer = response.json()["assistant_message"]
+        self.assertEqual(answer["generation_outcome"], "succeeded")
+        self.assertEqual(client.get(path).json()["messages"][-1], answer)
+        cited = answer["citations"][0]["document_id"]
+        unselected = next(item.document for item in (first, second) if str(item.document.pk) != cited)
+        archived = archive_document(actor=self.owner, document_id=unselected.pk,
+                                    expected_revision=unselected.metadata_revision)
+        hidden = client.get(path).json()["messages"][-1]
+        self.assertEqual((hidden["generation_outcome"], hidden["content"], hidden["citations"]),
+                         ("unavailable", "", []))
+        self.assertEqual(conversation.messages.get(role="ASSISTANT").content, answer["content"])
+        restore_document(actor=self.owner, document_id=unselected.pk,
+                         expected_revision=archived.document.metadata_revision)
+        self.assertEqual(client.get(path).json()["messages"][-1]["generation_outcome"], "succeeded")
+        selected = next(item.document for item in (first, second) if str(item.document.pk) == cited)
+        artifact = selected.current_version.extracted_text_artifact
+        self.store.resolve(artifact.storage_key).write_text("synthetic integrity failure", encoding="utf-8")
+        hidden = client.get(path).json()["messages"][-1]
+        self.assertEqual((hidden["generation_outcome"], hidden["content"], hidden["citations"]),
+                         ("unavailable", "", []))
 
     def test_f03_boundary_lists_and_opens_without_storage_key(self):
         uploaded = self.ready_document()

@@ -16,6 +16,7 @@ from copilot.conversations import (
 from copilot.models import CopilotConversation, CopilotMessage
 from copilot.provider import DisabledByDefaultProviderAdapter, ProviderUnavailable
 from copilot.retrieval import EvidenceChunk, RetrievalResult
+from documents.models import ArtifactPublicationGuard
 
 
 def evidence_result():
@@ -31,6 +32,7 @@ def evidence_result():
 
 class ConversationServiceTests(TestCase):
     def setUp(self):
+        ArtifactPublicationGuard.objects.get_or_create(pk=1, defaults={"singleton": True})
         self.owner = User.objects.create_user("conversation-owner@example.test", None, it_role=User.ITRole.IT_MEMBER)
         self.other = User.objects.create_user("conversation-other@example.test", None, it_role=User.ITRole.IT_MEMBER)
         self.conversation = create_conversation(actor=self.owner)
@@ -126,6 +128,7 @@ class ConversationServiceTests(TestCase):
 
 class ConversationApiTests(TestCase):
     def setUp(self):
+        ArtifactPublicationGuard.objects.get_or_create(pk=1, defaults={"singleton": True})
         self.owner = User.objects.create_user("api-conversation@example.test", None, it_role=User.ITRole.IT_EDITOR)
         self.other = User.objects.create_user("api-other@example.test", None, it_role=User.ITRole.IT_MEMBER)
         self.client = APIClient()

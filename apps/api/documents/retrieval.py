@@ -17,6 +17,7 @@ from .models import (
     DocumentVersion,
     ExtractedTextArtifact,
     OriginalArtifact,
+    QuarantinedArtifact,
 )
 from .policies import DocumentCapability, authorize_document
 from .storage import ArtifactStorageError, PrivateArtifactStore
@@ -222,6 +223,28 @@ def _authorize_retrieval_candidates_locked(*, actor, candidates, store):
         item.pk: item
         for item in Document.objects.select_for_update().filter(pk__in=document_ids)
     }
+    version_ids = {item.version_id for item in candidates}
+    versions = {
+        item.pk: item
+        for item in (
+            DocumentVersion.objects.select_for_update()
+            .select_related("document", "extracted_text_artifact", "original_artifact")
+            .filter(pk__in=version_ids)
+        )
+    }
+    storage_keys = set()
+    for version in versions.values():
+        try:
+            storage_keys.update((
+                version.original_artifact.storage_key,
+                version.extracted_text_artifact.storage_key,
+            ))
+        except (ExtractedTextArtifact.DoesNotExist, OriginalArtifact.DoesNotExist):
+            pass
+    quarantined_keys = set(
+        QuarantinedArtifact.objects.filter(storage_key__in=storage_keys)
+        .values_list("storage_key", flat=True)
+    )
     authorized = []
     seen = set()
     for candidate in candidates:
@@ -234,15 +257,36 @@ def _authorize_retrieval_candidates_locked(*, actor, candidates, store):
             fresh_actor, DocumentCapability.VIEW_CONTENT, document=document,
         ).allowed:
             continue
-        try:
-            version, _, _ = _validated_locked_version(
-                version_id=candidate.version_id,
-                expected_digest=candidate.digest,
-                store=store,
-            )
-        except RetrievalBoundaryError:
+        version = versions.get(candidate.version_id)
+        if (
+            version is None
+            or version.document.visibility != Document.Visibility.ACTIVE
+            or version.document.current_version_id != version.pk
+            or version.processing_state != DocumentVersion.ProcessingState.READY
+            or version.document_id != document.pk
+        ):
             continue
-        if version.document_id != document.pk:
+        try:
+            extracted = version.extracted_text_artifact
+            original = version.original_artifact
+        except (ExtractedTextArtifact.DoesNotExist, OriginalArtifact.DoesNotExist):
+            continue
+        if extracted.sha256_digest != candidate.digest:
+            continue
+        if original.storage_key in quarantined_keys or extracted.storage_key in quarantined_keys:
+            continue
+        try:
+            store.validate_integrity(
+                original.storage_key,
+                expected_byte_length=original.byte_length,
+                expected_sha256_digest=original.sha256_digest,
+            )
+            store.validate_integrity(
+                extracted.storage_key,
+                expected_byte_length=extracted.byte_length,
+                expected_sha256_digest=extracted.sha256_digest,
+            )
+        except Exception:
             continue
         authorized.append(AuthorizedRetrievalCandidate(
             document.pk, version.pk, candidate.digest, document.title, version.sequence,

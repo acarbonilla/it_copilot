@@ -147,6 +147,10 @@ class CopilotConversation(models.Model):
 
 
 class CopilotMessage(models.Model):
+    class GenerationMode(models.TextChoices):
+        DISABLED = "DISABLED", "Disabled"
+        MOCK = "MOCK", "Local mock"
+
     class Role(models.TextChoices):
         USER = "USER", "User"
         ASSISTANT = "ASSISTANT", "Assistant"
@@ -172,6 +176,9 @@ class CopilotMessage(models.Model):
     provider_status = models.CharField(
         max_length=24, choices=ProviderStatus.choices, default=ProviderStatus.NOT_APPLICABLE,
     )
+    generation_mode = models.CharField(max_length=16, choices=GenerationMode.choices,
+                                       default=GenerationMode.DISABLED)
+    generation_evidence = models.JSONField(null=True, blank=True, editable=False)
     citations = models.JSONField(default=list, editable=False)
     created_at = models.DateTimeField(auto_now_add=True, editable=False)
 
@@ -185,5 +192,15 @@ class CopilotMessage(models.Model):
                     | models.Q(role="ASSISTANT")
                 ),
                 name="copilot_message_user_statuses",
+            ),
+            models.CheckConstraint(
+                name="copilot_message_generation_state",
+                condition=(
+                    models.Q(generation_mode="DISABLED", generation_evidence__isnull=True)
+                    | (models.Q(generation_mode="MOCK", role="ASSISTANT",
+                                grounding_status="REFERENCES", provider_status="DISABLED")
+                       & (models.Q(content="", generation_evidence__isnull=True)
+                          | (~models.Q(content="") & models.Q(generation_evidence__isnull=False))))
+                ),
             ),
         ]

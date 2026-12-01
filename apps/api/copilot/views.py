@@ -2,6 +2,10 @@ from collections.abc import Mapping
 from math import ceil
 
 from django.core.exceptions import PermissionDenied
+from django.db import transaction
+
+from documents.artifact_coordination import lock_artifact_publication
+from documents.retrieval import MAX_AUTHORIZATION_CANDIDATES, RetrievalCandidate, release_authorized_evidence
 from django.utils.decorators import method_decorator
 from django.views.decorators.csrf import csrf_protect
 from rest_framework.response import Response
@@ -12,10 +16,15 @@ from .conversations import (
     delete_conversation, owned_conversation, owned_conversations, submit_question,
 )
 from .retrieval import InvalidQuestion
+from .generation import verified_manifest
 
 
 def _error(code, message, status):
     return Response({"error": {"code": code, "message": message}}, status=status)
+
+
+def _private_response(payload, status=200):
+    return Response(payload, status=status, headers={"Cache-Control": "private, no-store"})
 
 
 def _conversation_payload(conversation):
@@ -27,13 +36,63 @@ def _conversation_payload(conversation):
     }
 
 
-def _message_payload(message):
+def _message_payload(message, outcome):
+    suppress = outcome == "unavailable"
     return {
-        "id": str(message.pk), "role": message.role.lower(), "content": message.content,
+        "id": str(message.pk), "role": message.role.lower(),
+        "content": "" if suppress else message.content,
+        "generation_mode": "mock" if message.generation_mode == "MOCK" else "disabled",
+        "generation_outcome": outcome,
         "grounding_status": message.grounding_status.lower(),
-        "provider_status": message.provider_status.lower(), "citations": message.citations,
+        "provider_status": message.provider_status.lower(),
+        "citations": [] if suppress else message.citations,
         "created_at": message.created_at,
     }
+
+
+def _generation_state(message):
+    if (message.generation_mode == "DISABLED" and message.generation_evidence is None
+            and (message.role == "USER" or not message.content)):
+        return "not_attempted", ()
+    if (message.generation_mode == "MOCK" and message.role == "ASSISTANT"
+            and message.grounding_status == "REFERENCES" and message.provider_status == "DISABLED"):
+        if message.content == "" and message.generation_evidence is None:
+            return "fallback", ()
+        if message.content and message.citations:
+            try:
+                return "succeeded", verified_manifest(message)
+            except (TypeError, ValueError):
+                pass
+    return "unavailable", ()
+
+
+def _authorized_messages(actor, messages):
+    prepared = [(message, *_generation_state(message)) for message in messages]
+    pending = sorted(
+        {candidate for _, _, candidates in prepared for candidate in candidates},
+        key=lambda candidate: (candidate.document_id, candidate.version_id, candidate.digest),
+    )
+    allowed = set()
+
+    def render():
+        return [
+            _message_payload(message, outcome if allowed.issuperset(candidates) else "unavailable")
+            for message, outcome, candidates in prepared
+        ]
+
+    # The outer transaction retains each batch's locks through final materialization.
+    for start in range(0, len(pending), MAX_AUTHORIZATION_CANDIDATES):
+        batch = pending[start:start + MAX_AUTHORIZATION_CANDIDATES]
+        final = start + len(batch) == len(pending)
+
+        def materialize(items):
+            allowed.update(RetrievalCandidate(item.document_id, item.version_id, item.digest) for item in items)
+            return render() if final else None
+
+        payload = release_authorized_evidence(actor=actor, candidates=batch, materialize=materialize)
+        if final:
+            return payload
+    return render()
 
 
 def _failure(exc):
@@ -84,10 +143,12 @@ class ConversationDetailView(APIView):
 
     def get(self, request, conversation_id):
         try:
-            conversation = owned_conversation(actor=request.user, conversation_id=conversation_id)
-            messages = conversation.messages.all()[:100]
-            return Response({"conversation": _conversation_payload(conversation),
-                             "messages": [_message_payload(item) for item in messages]})
+            with transaction.atomic():
+                lock_artifact_publication()
+                conversation = owned_conversation(actor=request.user, conversation_id=conversation_id, lock=True)
+                messages = conversation.messages.all()[:100]
+                return _private_response({"conversation": _conversation_payload(conversation),
+                                          "messages": _authorized_messages(request.user, messages)})
         except Exception as exc:
             return _failure(exc)
 
@@ -107,13 +168,15 @@ class ConversationMessageView(APIView):
         try:
             if not isinstance(request.data, Mapping) or set(request.data) != {"question"}:
                 raise ValueError
-            result = submit_question(
-                actor=request.user, conversation_id=conversation_id, question=request.data["question"],
-            )
-            return Response({
-                "conversation": _conversation_payload(result.conversation),
-                "user_message": _message_payload(result.user_message),
-                "assistant_message": _message_payload(result.assistant_message),
-            }, status=201)
+            with transaction.atomic():
+                result = submit_question(
+                    actor=request.user, conversation_id=conversation_id, question=request.data["question"],
+                )
+                user, assistant = _authorized_messages(request.user, (result.user_message, result.assistant_message))
+                return _private_response({
+                    "conversation": _conversation_payload(result.conversation),
+                    "user_message": user,
+                    "assistant_message": assistant,
+                }, status=201)
         except Exception as exc:
             return _failure(exc)

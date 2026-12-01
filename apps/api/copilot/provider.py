@@ -2,6 +2,8 @@ from dataclasses import dataclass
 
 from django.conf import settings
 
+from .citations import citation_id_for
+
 
 class ProviderUnavailable(Exception):
     pass
@@ -15,6 +17,19 @@ class ProviderProtocolError(Exception):
 class ProviderAnswer:
     content: str
     citation_ids: tuple[str, ...]
+
+
+class LocalMockAdapter:
+    """Return a deterministic excerpt from the highest ranked released chunk."""
+
+    def generate(self, *, question, evidence):
+        if not evidence:
+            raise ProviderUnavailable("No released evidence")
+        source = evidence[0]
+        excerpt = source.text[:settings.COPILOT_PROVIDER_MAX_RESPONSE_CHARACTERS].strip()
+        if not excerpt:
+            raise ProviderProtocolError("No usable excerpt")
+        return ProviderAnswer(excerpt, (citation_id_for(source),))
 
 
 class DisabledByDefaultProviderAdapter:
