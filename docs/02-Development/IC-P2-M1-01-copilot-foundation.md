@@ -121,6 +121,16 @@ T03 changed documentation only. No new architecture or measurement was executed.
 
 ### Publication and independent review handoff
 
+#### Final acceptance — 2026-12-01
+
+The PO granted final functional acceptance for implementation commit `799ec68792114c1976cede0f53c7c2b4a3ec1bbf` in PR #39. The focused independent re-review concluded **G2 PASS WITH DOCUMENTED LIMITATIONS** and cleared the G2-01 retention hold. Final reconciliation concluded **MVC SATISFIED**. The completed G2 scope identified no unresolved Critical or High security defect. This acceptance records the functional disposition. Merge authorization is separate.
+
+The implementation verification reported **53/53 native MySQL tests passed**, including genuine FULLTEXT retrieval, supported Copilot migration and rollback coverage, guarded mutation races, signed-manifest suppression, and the G2-01 expiry regression. Existing frontend evidence remains **71/71 passed**, with live Chromium verification against Django in mock and disabled modes. Independent review inspected the source and test logic. Administrative finalization reused the recorded execution evidence.
+
+The PO-accepted T03 limitation remains in force. History retains fully guarded F-03 authorization. The prior probe measured 13.600 seconds for maximum history and 10.180 seconds for the competing writer, and the initial contention probe exceeded the default client timeout. T03 optimization remains deferred. **Do not reverse audit migration `0013` while retained mock audit events exist.** Leave it applied through a supported Copilot reversal. Any future direct reversal support requires an approved pre-DDL guard.
+
+This entry supersedes earlier pending review and acceptance statuses while preserving their historical evidence.
+
 **G2-01 corrective checkpoint.** The independent review found that a submission queued on the publication guard could use a pre-lock timestamp to renew an expired conversation. Submission now locks the guard, fresh actor, and owned conversation in the existing order, then reads the default clock. Expiry and renewal use that same timestamp. Explicit clock injection remains supported. A native contention regression holds the guard on a separate connection from submission, advances the clock to the retention deadline at the guard acquisition boundary, and checks denial, unchanged timestamps, and no committed messages. It also verifies that an eligible submission commits its message pair and renews from the locked timestamp. The focused native conversation run passed 16/16.
 
 The independent review also identified partial DDL risk when reversing audit migration `security_audit.0013_copilot_mock_answer_audit`. Do not reverse it while retained mock audit events exist. Leave it applied through a supported Copilot reversal. Any future approval to support direct reversal requires a pre-DDL reversal guard. G2-01 changes no migration and does not reopen the deferred T03 design.
