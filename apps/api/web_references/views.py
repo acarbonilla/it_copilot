@@ -1,5 +1,4 @@
 from django.db import DatabaseError, transaction
-from django.utils.decorators import method_decorator
 from django.views.decorators.csrf import csrf_protect
 from rest_framework.response import Response
 from rest_framework.views import APIView
@@ -32,9 +31,15 @@ def audit(action, actor, reference_id):
                           target_id=str(reference_id), outcome=SecurityAuditEvent.Outcome.SUCCESS)
 
 
-@method_decorator(csrf_protect, name="dispatch")
 class ReferencesView(APIView):
     permission_classes = []
+
+    def dispatch(self, request, *args, **kwargs):
+        # A session needs CSRF protection. Anonymous requests reach the 401 handler.
+        dispatch = super().dispatch
+        if getattr(getattr(request, "user", None), "is_authenticated", False):
+            dispatch = csrf_protect(dispatch)
+        return dispatch(request, *args, **kwargs)
 
     def finalize_response(self, request, result, *args, **kwargs):
         result = super().finalize_response(request, result, *args, **kwargs)
@@ -42,10 +47,11 @@ class ReferencesView(APIView):
         return result
 
     def actor(self, request, *, lock=False):
-        if not request.user.is_authenticated:
+        user = request.user
+        if not getattr(user, "is_authenticated", False):
             return None
         users = User.objects.select_for_update() if lock else User.objects
-        return users.filter(pk=request.user.pk, is_active=True, lifecycle_state=User.LifecycleState.ACTIVE,
+        return users.filter(pk=user.pk, is_active=True, lifecycle_state=User.LifecycleState.ACTIVE,
                             it_role__in=(User.ITRole.IT_MEMBER, User.ITRole.IT_EDITOR,
                                          User.ITRole.IT_DOC_ADMIN)).first()
 

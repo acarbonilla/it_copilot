@@ -28,6 +28,23 @@ class ReferenceTests(TestCase):
     def create(self):
         return self.client.post(BASE, VALUES, content_type="application/json")
 
+    def test_anonymous_requests_return_controlled_401(self):
+        item = WebReference.objects.create(owner=self.owner, title="Private", url="https://docs.acme.com/")
+        detail = f"{BASE}/{item.pk}"
+        client = APIClient(enforce_csrf_checks=True)
+        for method, path in (("get", BASE), ("post", BASE), ("get", detail), ("patch", detail), ("delete", detail)):
+            with self.subTest(method=method, path=path):
+                result = getattr(client, method)(path)
+                self.assertEqual(result.status_code, 401)
+                self.assertEqual(result.json(), {"error": {
+                    "code": "authentication_required", "message": "Authentication required",
+                }})
+                self.assertEqual(result["Cache-Control"], "private, no-store")
+        item.refresh_from_db()
+        self.assertEqual((item.title, item.revision), ("Private", 1))
+        self.assertEqual(WebReference.objects.count(), 1)
+        self.assertFalse(SecurityAuditEvent.objects.filter(action__startswith="web_reference.").exists())
+
     def test_owner_crud_and_revision(self):
         created = self.create()
         self.assertEqual(created.status_code, 201)
@@ -80,6 +97,11 @@ class ReferenceTests(TestCase):
         browser = APIClient(enforce_csrf_checks=True)
         browser.force_login(self.owner)
         self.assertEqual(browser.post(BASE, VALUES, format="json").status_code, 403)
+        item = WebReference.objects.create(owner=self.owner, title="Private", url="https://docs.acme.com/")
+        for method in (browser.patch, browser.delete):
+            result = method(f"{BASE}/{item.pk}", HTTP_IF_MATCH='"rev-1"')
+            self.assertEqual(result.status_code, 403)
+            self.assertEqual(result.json()["error"]["code"], "csrf_failed")
 
     def test_owner_deletion_is_protected(self):
         self.assertEqual(self.create().status_code, 201)
