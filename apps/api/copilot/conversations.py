@@ -87,15 +87,17 @@ def delete_conversation(*, actor, conversation_id, now=None):
 
 
 def submit_question(*, actor, conversation_id, question, provider=None, store=None, now=None):
-    now = now or timezone.now()
     mock_enabled = settings.COPILOT_GENERATION_MODE == "mock"
     with transaction.atomic():
         lock_artifact_publication()
         fresh = _eligible_actor(actor, lock=True)
         conversation = CopilotConversation.objects.select_for_update().filter(
-            pk=conversation_id, owner=fresh, retention_expires_at__gt=now,
+            pk=conversation_id, owner=fresh,
         ).first()
         if conversation is None:
+            raise ConversationUnavailable
+        now = timezone.now() if now is None else now
+        if conversation.retention_expires_at <= now:
             raise ConversationUnavailable
         if conversation.messages.count() + 2 > settings.COPILOT_CONVERSATION_MAX_MESSAGES:
             raise ConversationLimitReached
