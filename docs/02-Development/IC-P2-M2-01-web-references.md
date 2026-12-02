@@ -114,3 +114,29 @@ The authorized GitHub merge-commit operation succeeded with the exact expected H
 **Post-merge verification scope and evidence status:** Remote GitHub merge identity, branch state, merge ancestry, and presence of the M2 living record were independently verified. Focused backend and frontend test results (native MySQL 14/14, independent workspace 8/8, independent Chromium 1/1) are **pre-merge evidence reused**, not post-merge executions. No local runtime, test database, clean verification worktree or protected resource was accessed by this GitHub-only closure. Targeted post-merge local smoke testing, if required by the operator's closure checklist, remains **NOT EXECUTED / NOT VERIFIED** and must use a separately approved disposable environment.
 
 This documentation-only closure is not deployment, schema migration, feature activation, external provider enablement, or authorization for M3 implementation.
+
+
+### Post-merge local verification — IC-P2-M2-POSTMERGE-01
+
+**Disposition: M2 POST-MERGE VERIFICATION PASS — READY FOR M3 PLANNING.** This entry publishes the operator's bounded post-merge execution report. It supersedes the previous GitHub-only closure's `NOT EXECUTED / NOT VERIFIED` local-smoke-test status. The original local worktree's uncommitted document text was not directly accessible from this GitHub session; this entry records the reported results without claiming a byte-for-byte copy of that local change.
+
+**Code baseline and isolation.** Verified remote `main` at `44f6e32439d4b6520a3945f730a30edf68d3d33c` with merge commit `6425222ed448d1484b95df0f21cfdbc70862711b` as its direct parent; PR #40's merge commit carries the expected base and accepted-feature parents. Tests ran in detached isolated worktree `.worktrees/m2-postmerge-44f6e32`. The original dirty checkout and all previously existing worktrees were preserved.
+
+**Restricted native MySQL preflight.** Reported MySQL 8.0.37 and expected server UUID; effective account `it_copilot_m2_test@127.0.0.1`; exactly `it_copilot_p2_m2_test` as disposable schema; global `USAGE` plus only the approved schema-local privileges, no active role. Django database `NAME` and `TEST.NAME` were both pinned to the disposable schema, and `keepdb=True` preserved it. After tests, schema inspection found 40 retained tables, required migrations, M1 FULLTEXT index, and M1/M2 audit vocabulary.
+
+| Post-merge check | Operator-reported result |
+| --- | --- |
+| Native Web References backend | **14/14 PASS**, zero skips, 3.177 seconds |
+| Web References component tests | **8/8 PASS** |
+| Shared URL normalization vectors | **18/18 PASS** |
+| Chromium smoke against isolated SQLite-backed Django | **1/1 PASS**, 4.8 seconds |
+| ESLint | **PASS**, zero warnings |
+| TypeScript | **PASS** |
+| Feature-enabled production build | **PASS** |
+| M2 feature gating | **Preserved** |
+
+**Verification corrections.** Three transient harness issues were corrected and subsequent executions passed: one incorrect metadata assertion, one Playwright path mismatch, and one Chromium run built with the default API URL. The operator reported that these were harness adjustments only, without source or schema changes. The isolated service listeners were stopped after verification.
+
+**Retained accepted limitations.** **MVC-M2-11:** MySQL audit check-constraint replacement remains non-atomic under interrupted DDL, with operator-controlled recovery only. **MVC-M2-16:** live Chromium E2E remains SQLite-backed, and native MySQL backend verification remains separately evidenced. These limitations were explicitly accepted by the PO before merge.
+
+**Boundary and closure.** The operator reported no change to protected schemas, permanent runtime, credentials, grants, Vault resources, deployment, or service activation. The local living-record change was the only tracked change in the detached verification worktree and passed `git diff --check`. This GitHub documentation-only publication leaves that local worktree and its uncommitted change untouched; the operator should reconcile its local diff against this published closure before any future cleanup or cherry-pick to avoid duplicate entries. No M3 implementation is authorized by this entry.
